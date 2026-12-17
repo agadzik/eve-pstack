@@ -85,6 +85,52 @@ Two repository settings matter:
 - The workflow can open a pull request only when **Allow GitHub Actions to create and approve pull requests** is on, under **Settings**, **Actions**, **General**.
 - GitHub turns off a scheduled workflow after 60 days without activity in the repository. Turn it on again from the **Actions** tab.
 
+## Publish to npm
+
+The [Publish](.github/workflows/publish.yml) workflow runs on every push to `main` and compares the `version` in `package.json` with npm.
+
+- When npm does not have that version, the workflow runs `npm run verify` and `npm run check`, then publishes `main` as that version, with provenance.
+- When the version has no GitHub release, the workflow creates the `v<version>` tag and the release, at the commit that npm published.
+- When npm has the version and the release exists, the workflow does nothing.
+
+To release what is on `main`, change the version in a commit, then push the commit or merge its pull request:
+
+```bash
+npm version <level> --no-git-tag-version
+git commit package.json package-lock.json --message "v$(node -p 'require("./package.json").version')"
+```
+
+`<level>` is `patch`, `minor`, or `major`. The workflow publishes under the `latest` tag, so it cannot publish a prerelease such as `1.0.0-rc.1`. A sync pull request can carry the commit: push it to the `sync/pstack` branch before you merge.
+
+If a release fails, fix the cause, then run the workflow again with `gh workflow run publish.yml`. A version that is still unpublished goes out with the next push to `main`, whatever that push changes.
+
+### Set up npm once
+
+The workflow publishes through npm [trusted publishing](https://docs.npmjs.com/trusted-publishers), so the repository holds no npm token. npm trusts a workflow only for a package that exists, so the first version goes to npm by hand. Until then, the workflow publishes nothing and says so in a notice.
+
+1. Publish the first version from a clean checkout of `main`, at a commit that is on GitHub. `publishConfig` in `package.json` sends the package to the public registry.
+
+	```bash
+	npm ci
+	npm publish
+	```
+
+	The next run of the workflow creates the GitHub release for that version, at the commit that you published. To create the release at once, run `gh workflow run publish.yml`.
+
+2. Trust the workflow when you are ready to release the next version. A new trusted publisher expires unless its first publish happens within 2 days. If it expires, delete it and add it again.
+
+	```bash
+	npm trust github eve-pstack --file publish.yml --repo agadzik/eve-pstack --allow-publish
+	```
+
+	`npm trust` needs npm 11.15 or later, and two-factor authentication on your npm account. On npmjs.com, the same setting is under the package's **Settings**, **Trusted publishing**: choose GitHub Actions, enter `agadzik`, `eve-pstack`, and `publish.yml`, and allow `npm publish`.
+
+To send the first real version through the workflow too, publish a placeholder in step 1. Run `npm version 0.0.0 --no-git-tag-version` before `npm publish`, then discard that change with `git restore package.json package-lock.json`. After step 2, `gh workflow run publish.yml` publishes the version on `main`, with provenance.
+
+If the publish step fails with `ENEEDAUTH`, npm got no credentials from the workflow. Check that the trusted publisher names `publish.yml`, allows `npm publish`, and has not expired.
+
+After the first version is on npm, an agent can run `npm install eve-pstack` instead of installing the `release` branch. The `release` branch still holds the latest build of `main`, which can be newer than the last version on npm.
+
 ## Develop
 
 ```bash
