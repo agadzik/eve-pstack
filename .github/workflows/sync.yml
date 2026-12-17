@@ -89,9 +89,18 @@ jobs:
         run: |
           old=$(git show HEAD:pstack.lock.json | jq -r .commit)
           new=$(jq -r .commit pstack.lock.json)
-          title="chore(sync): pstack $(jq -r .version pstack.lock.json) (${new:0:7})"
+          version=$(jq -r .version package.json)
+          title="chore(sync): pstack $version (${new:0:7})"
+          # The sync gives the package pstack's version, and the Publish workflow publishes a version that npm lacks.
+          if [ "$version" = "$(git show HEAD:package.json | jq -r .version)" ]; then
+            release="The version stays at $version, so merging this pull request releases nothing."
+          else
+            release="Merging this pull request releases \`eve-pstack@$version\`: the Publish workflow publishes the new version in \`package.json\` to npm."
+          fi
           body=$(cat <<EOF
           Syncs pstack from cursor/plugins@${old:0:7} to cursor/plugins@${new:0:7}. See the [upstream changes](https://github.com/cursor/plugins/compare/${old}...${new}).
+
+          $release
 
           \`npm run verify\` passed in [the workflow run]($RUN_URL) that opened this pull request. GitHub holds the CI of a pull request that a workflow opens. To run CI here, select **Approve workflows to run**.
 

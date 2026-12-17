@@ -4,7 +4,7 @@ This package is an eve extension that packages pstack, from `pstack/` in cursor/
 
 ## Generated files
 
-`scripts/sync.ts` writes `extension/skills/`, `extension/subagents/`, `upstream/`, and `pstack.lock.json`. Never edit them by hand. `npm run check` fails when they differ from a render of the locked pstack commit.
+`scripts/sync.ts` writes `extension/skills/`, `extension/subagents/`, `upstream/`, `pstack.lock.json`, and the `version` in `package.json` and `package-lock.json`. Never edit them by hand. `npm run check` fails when they differ from a render of the locked pstack commit.
 
 - To change how a skill or an agent becomes an eve file, edit `scripts/render.ts`.
 - To change what a Cursor name means in eve, edit `extension/instructions.md`.
@@ -18,7 +18,7 @@ This package is an eve extension that packages pstack, from `pstack/` in cursor/
 
 Agents install the `release` branch, which the CI workflow builds from `main`. Never commit to `release` by hand.
 
-The `Publish` workflow publishes to npm when the `version` in `package.json` changes on `main`. Change the version only when the user asks for a release, and let the user choose patch, minor, or major.
+The `Publish` workflow publishes to npm when the `version` in `package.json` changes on `main`. `npm run sync` sets that version to pstack's version, so merging a sync pull request releases it. Never change the version by hand.
 
 ## eve extension rules
 
