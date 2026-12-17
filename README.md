@@ -127,7 +127,7 @@ The workflow publishes through npm [trusted publishing](https://docs.npmjs.com/t
 
 To send the first real version through the workflow too, publish a placeholder in step 1. Run `npm version 0.0.0 --no-git-tag-version` before `npm publish`, then discard that change with `git restore package.json package-lock.json`. After step 2, `gh workflow run publish.yml` publishes the version on `main`, with provenance.
 
-If the publish step fails with `ENEEDAUTH`, npm does not trust the workflow. Check that the trusted publisher names `publish.yml`, allows `npm publish`, and has not expired.
+If the publish step fails with `ENEEDAUTH`, npm got no credentials from the workflow. Check that the trusted publisher names `publish.yml`, allows `npm publish`, and has not expired.
 
 After the first version is on npm, an agent can run `npm install eve-pstack` instead of installing the `release` branch. The `release` branch still holds the latest build of `main`, which can be newer than the last version on npm.
 
