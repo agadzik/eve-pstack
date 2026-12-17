@@ -6,7 +6,7 @@ This package is an eve extension that packages pstack, from `pstack/` in cursor/
 
 `scripts/sync.ts` writes `extension/skills/`, `extension/subagents/`, `upstream/`, `pstack.lock.json`, and the `version` in `package.json` and `package-lock.json`. Never edit them by hand. `npm run check` fails when they differ from a render of the locked pstack commit.
 
-- To change how a skill or an agent becomes an eve file, edit `scripts/render.ts`.
+- To change how a skill or an agent becomes an eve file, or which files of a skill ship, edit `scripts/render.ts`.
 - To change what a Cursor name means in eve, edit `extension/instructions.md`.
 - After either change, run `npm run sync -- --ref <commit>` with the commit in `pstack.lock.json`, and commit the result.
 
