@@ -18,6 +18,8 @@ This package is an eve extension that packages pstack, from `pstack/` in cursor/
 
 Agents install the `release` branch, which the CI workflow builds from `main`. Never commit to `release` by hand.
 
+The `Publish` workflow publishes to npm when the `version` in `package.json` changes on `main`. Change the version only when the user asks for a release, and let the user choose patch, minor, or major.
+
 ## eve extension rules
 
 Before you write extension code, read the Extensions guide in the installed eve package, at `node_modules/eve/docs/extensions/index.md`. If the package docs are missing, use https://eve.dev/docs/extensions.

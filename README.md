@@ -85,6 +85,42 @@ Two repository settings matter:
 - The workflow can open a pull request only when **Allow GitHub Actions to create and approve pull requests** is on, under **Settings**, **Actions**, **General**.
 - GitHub turns off a scheduled workflow after 60 days without activity in the repository. Turn it on again from the **Actions** tab.
 
+## Publish to npm
+
+The [Publish](.github/workflows/publish.yml) workflow runs on every push to `main`. When the `version` in `package.json` is not on npm, the workflow runs `npm run verify` and `npm run check`, publishes that version with provenance, and creates the `v<version>` tag and the GitHub release. A push that leaves the version alone publishes nothing.
+
+To release what is on `main`, change the version in a commit, then push the commit or merge its pull request:
+
+```bash
+npm version <level> --no-git-tag-version
+git commit --all --message "v$(node -p 'require("./package.json").version')"
+```
+
+`<level>` is `patch`, `minor`, or `major`. A sync pull request can carry the commit: push it to the `sync/pstack` branch before you merge.
+
+### Set up npm once
+
+The workflow publishes through npm [trusted publishing](https://docs.npmjs.com/trusted-publishers), so the repository holds no npm token. npm trusts a workflow only for a package that exists. Until the first version is on npm, the workflow publishes nothing and says so in a notice.
+
+1. Publish the first version by hand, from a clean checkout of `main`. `publishConfig` in `package.json` sends the package to the public registry.
+
+	```bash
+	npm ci
+	npm publish
+	```
+
+2. Trust the workflow. npm drops a trusted publisher that publishes nothing for 2 days, so do this shortly before the next release.
+
+	```bash
+	npm trust github eve-pstack --file publish.yml --repo agadzik/eve-pstack --allow-publish
+	```
+
+	`npm trust` needs npm 11.15 or later. On npmjs.com, the same setting is under the package's **Settings**, **Trusted publishing**: choose GitHub Actions, enter `agadzik`, `eve-pstack`, and `publish.yml`, and allow `npm publish`.
+
+3. Start the workflow by hand once, with `gh workflow run publish.yml`. The workflow finds the version on npm and creates its GitHub release.
+
+After the first version is on npm, an agent can run `npm install eve-pstack` instead of installing the `release` branch. The `release` branch still holds the latest build of `main`, which can be newer than the last version on npm.
+
 ## Develop
 
 ```bash

@@ -1,0 +1,96 @@
+name: Publish
+
+# Publishes the version in package.json to npm when npm does not have it yet, then creates the
+# GitHub release for it. To release, change the version on main. See "Publish to npm" in the README.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write # The job creates the tag and the GitHub release.
+  id-token: write # npm trusts this workflow through OIDC, so the job needs no npm token.
+
+concurrency:
+  group: publish
+
+# An explicit shell runs with `-eo pipefail`. The default shell has no pipefail,
+# so a lookup that fails inside a pipe would not stop the step.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  npm:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Decide what to publish
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=$(jq -r .name package.json)
+          version=$(jq -r .version package.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          # npm gives the `latest` tag to the version that is published last, so a rerun of an old run must not publish.
+          main=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$main" != "$GITHUB_SHA" ]; then
+            echo "::notice::main moved past ${GITHUB_SHA::7}, so the run for the newer commit decides what to publish."
+            exit 0
+          fi
+
+          # Prints the HTTP status of a path in the npm registry: 200 when it exists, 404 when it does not.
+          status() {
+            curl --silent --output /dev/null --write-out '%{http_code}' "https://registry.npmjs.org/$1"
+          }
+          case "$(status "$name")" in
+            200) ;;
+            404)
+              echo "::notice::$name is not on npm, so this run publishes nothing. npm trusts a workflow only for a package that exists. Publish the first version by hand, as the README says."
+              exit 0
+              ;;
+            *)
+              echo "::error::The npm registry did not say whether $name exists."
+              exit 1
+              ;;
+          esac
+          case "$(status "$name/$version")" in
+            200) echo "$name@$version is already on npm." ;;
+            404) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "::error::The npm registry did not say whether $name@$version exists."
+              exit 1
+              ;;
+          esac
+          if ! gh release view "v$version" > /dev/null 2>&1; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.plan.outputs.publish
+        run: npm ci
+      - if: steps.plan.outputs.publish
+        run: npm run verify
+      - name: Check that the generated files match the locked pstack commit
+        if: steps.plan.outputs.publish
+        run: npm run check
+      - name: Publish to npm
+        if: steps.plan.outputs.publish
+        run: npm publish
+
+      - name: Create the GitHub release
+        if: steps.plan.outputs.release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
