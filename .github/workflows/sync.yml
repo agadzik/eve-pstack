@@ -1,0 +1,84 @@
+name: Sync pstack
+
+on:
+  schedule:
+    - cron: "23 8 * * *"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The cursor/plugins branch, tag, or full commit SHA to sync from.
+        default: main
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-pstack
+
+env:
+  BRANCH: sync/pstack
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+
+      - name: Sync from cursor/plugins
+        env:
+          REF: ${{ inputs.ref || 'main' }}
+        run: npm run sync -- --ref "$REF"
+
+      - name: Look for changes
+        id: changes
+        run: |
+          git add --all
+          if git diff --cached --quiet; then
+            echo "pstack did not change."
+          elif git fetch --quiet origin "$BRANCH" 2>/dev/null &&
+            [ "$(git show FETCH_HEAD:pstack.lock.json | jq -r .tree)" = "$(jq -r .tree pstack.lock.json)" ]; then
+            echo "The $BRANCH branch already has this pstack."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # GitHub starts no workflow for a pull request that GITHUB_TOKEN opens, so CI cannot verify it.
+      - name: Verify
+        if: steps.changes.outputs.changed
+        run: npm run verify
+
+      - name: Open or update the pull request
+        if: steps.changes.outputs.changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          old=$(git show HEAD:pstack.lock.json | jq -r .commit)
+          new=$(jq -r .commit pstack.lock.json)
+          title="chore(sync): pstack $(jq -r .version pstack.lock.json) (${new:0:7})"
+          body=$(cat <<EOF
+          Syncs pstack from cursor/plugins@${old:0:7} to cursor/plugins@${new:0:7}. See the [upstream changes](https://github.com/cursor/plugins/compare/${old}...${new}).
+
+          \`npm run verify\` passed in [the workflow run]($RUN_URL) that opened this pull request. CI does not run here, because GitHub starts no workflow for a pull request that \`GITHUB_TOKEN\` opens.
+
+          If \`upstream/claude-code-adapter.md\` changed, pstack uses a Cursor name in a new way. Update \`extension/instructions.md\` to match, then run \`npm run sync -- --ref ${new}\`.
+          EOF
+          )
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch --quiet --force-create "$BRANCH"
+          git commit --quiet --message "$title"
+          git push --quiet --force origin "$BRANCH"
+
+          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr edit "$BRANCH" --title "$title" --body "$body"
+          else
+            gh pr create --base main --head "$BRANCH" --title "$title" --body "$body"
+          fi

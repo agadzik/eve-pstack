@@ -1,6 +1,12 @@
 {
   "name": "eve-pstack",
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "description": "pstack's skills and agents as an eve extension.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/agadzik/eve-pstack.git"
+  },
   "type": "module",
   "eve": {
     "extension": {
@@ -9,7 +15,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "upstream/LICENSE"
   ],
   "exports": {
     ".": {
@@ -24,21 +31,23 @@
   "scripts": {
     "build": "eve extension build",
     "prepare": "eve extension build",
-    "typecheck": "tsc"
-  },
-  "dependencies": {
-    "zod": "4.6.7"
+    "sync": "node scripts/sync.ts",
+    "check": "node scripts/sync.ts --check",
+    "typecheck": "tsc",
+    "test": "node --test scripts/*.test.ts",
+    "smoke": "node scripts/smoke.ts",
+    "verify": "npm run typecheck && npm test && npm run build && npm run smoke"
   },
   "devDependencies": {
-    "@types/node": "26.x",
-    "eve": "1.15.0",
-    "typescript": "7.0.2"
+    "@types/node": "24.x",
+    "eve": "1.12.0",
+    "typescript": "7.0.2",
+    "yaml": "2.9.1"
   },
   "peerDependencies": {
     "eve": "*"
-  }
-,
+  },
   "engines": {
-    "node": "26.x"
+    "node": ">=24"
   }
 }

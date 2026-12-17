@@ -1,34 +1,27 @@
-# eve Extension Package
+# eve-pstack
 
-This package is an eve extension — a reusable package of tools, channels,
-connections, skills, schedules, subagents, hooks, and instruction fragments that a consuming agent
-mounts under `agent/extensions/`.
+This package is an eve extension that packages pstack, from `pstack/` in cursor/plugins, for eve agents. The README explains what the extension adds and how the sync works.
 
-Before writing code, read the Extensions guide from the installed eve package
-docs. In most installs, those docs are at `node_modules/eve/docs/extensions/index.md`.
-In workspaces or local package installs, resolve the installed `eve` package
-location first and read its `docs/extensions/index.md`. If package docs are
-unavailable, use https://eve.dev/docs/extensions as a fallback.
+## Generated files
 
-## Authoring
+`scripts/sync.ts` writes `extension/skills/`, `extension/subagents/`, `upstream/`, and `pstack.lock.json`. Never edit them by hand. `npm run check` fails when they differ from a render of the locked pstack commit.
 
-- Declare the extension in `extension/extension.ts` with `defineExtension` from
-  `eve/extension`. Config is optional; read bound values via the handle's
-  `.config` in tools, channels, schedules, hooks, and tools inside contributed subagents.
-- Add contributions under `extension/` the same way as in an agent:
-  `tools/`, `channels/`, `connections/`, `skills/`, `schedules/`, `subagents/`, `hooks/`, and
-  optional instruction fragments. Names come from file paths; the mount supplies the namespace, so
-  name tools for what they do (`search`, not `crm_search`).
-- The extension root cannot declare `agent.ts`, `sandbox`, or nested
-  `extensions/`. A subagent under `extension/subagents/` owns its own agent
-  configuration and sandbox.
+- To change how a skill or an agent becomes an eve file, edit `scripts/render.ts`.
+- To change what a Cursor name means in eve, edit `extension/instructions.md`.
+- After either change, run `npm run sync -- --ref <commit>` with the commit in `pstack.lock.json`, and commit the result.
 
-## Build and publish
+## Commands
 
-`eve extension build` (wired to `build`/`prepare`) transforms the complete
-agent-shaped source tree into `dist/extension/`, emits type declarations and a
-compatibility manifest, and fills the package `exports` map. Ship `dist/` only.
-Keep `eve` as a required wildcard peer so the consumer's eve is the one that runs;
-eve validates extension compatibility from the generated manifest. Keep the eve
-development dependency pinned exactly so builds remain reproducible. Upgrade it
-when the extension intentionally adopts a newer eve authoring API.
+- `npm run verify` runs the type check, the tests, the build, and the smoke test. Run it before you commit.
+- `npm run check` compares the generated files with the locked pstack commit. It needs network access.
+- `npm run sync` pulls the latest pstack. The `Sync pstack` workflow does this every night, so run it by hand only to test a change.
+
+## eve extension rules
+
+Before you write extension code, read the Extensions guide in the installed eve package, at `node_modules/eve/docs/extensions/index.md`. If the package docs are missing, use https://eve.dev/docs/extensions.
+
+- `extension/extension.ts` declares the extension with `defineExtension` from `eve/extension`.
+- Names come from file paths, and the mount supplies the prefix. Name a tool for what it does: `search`, not `pstack_search`.
+- The extension root cannot declare `agent.ts`, a sandbox, or nested `extensions/`. A subagent under `extension/subagents/` owns its agent configuration and its sandbox.
+- `eve extension build`, which the `build` and `prepare` scripts run, writes `dist/`. Ship `dist/` only.
+- Keep `eve` as a wildcard peer dependency, and pin the `eve` development dependency to an exact version. The pinned version is the oldest eve that can mount the extension.
