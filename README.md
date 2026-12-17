@@ -59,6 +59,7 @@ The delegates run on `anthropic/claude-opus-5.5`. To change one, use a [director
 - **Links.** A relative link to a pstack file that the extension leaves out, such as the guide, becomes a link to that file on GitHub, at the synced commit.
 - **Agents.** Each file in `pstack/agents/` becomes a subagent. `agent.ts` holds the description and the model, mapped from the Cursor slug to an AI Gateway model. `instructions.md` holds a line that tells the subagent it is a pstack delegate, then the body of the agent, then `extension/instructions.md`. `sandbox.ts` shares the sandbox of the parent.
 - **Reference files.** `upstream/LICENSE` is pstack's license. `upstream/claude-code-adapter.md` is pstack's own map of Cursor names to Claude Code.
+- **Version.** The script writes pstack's version to `package.json` and `package-lock.json`, so the package has the version of the pstack that it holds.
 
 The script does not rewrite the body of a skill. pstack skills use Cursor names, such as `Task` and `subagent_type: generalPurpose`, and `extension/instructions.md` tells the agent what each name means in eve. pstack supports Claude Code the same way, with one adapter file, so a change to a skill upstream needs no change here.
 
@@ -68,11 +69,11 @@ The script does not rewrite the body of a skill. pstack skills use Cursor names,
 
 | Command | Result |
 | --- | --- |
-| `npm run sync` | Regenerates the files from `main` and updates the lock. The lock changes only when `pstack/` changed. |
+| `npm run sync` | Regenerates the files from `main`, and updates the lock and the package version. They change only when `pstack/` changed. |
 | `npm run sync -- --ref <ref>` | Regenerates the files from a branch, a tag, or a full commit SHA. |
 | `npm run check` | Fails when the committed files differ from a new render of the locked commit. CI runs it. |
 
-The [Sync pstack](.github/workflows/sync.yml) workflow runs `npm run sync` every night, and when you start it by hand. When pstack changed, the workflow runs `npm run verify`, then opens a pull request from the `sync/pstack` branch. GitHub holds the CI of that pull request until you select **Approve workflows to run**.
+The [Sync pstack](.github/workflows/sync.yml) workflow runs `npm run sync` every night, and when you start it by hand. When pstack changed, the workflow runs `npm run verify`, then opens a pull request from the `sync/pstack` branch. GitHub holds the CI of that pull request until you select **Approve workflows to run**. Merging the pull request releases the new pstack version; see [Publish to npm](#publish-to-npm).
 
 The workflow rewrites the `sync/pstack` branch when pstack or `main` changes. While the pull request is open, it leaves the branch alone if the last commit on the branch is yours, so you can push a fix to the pull request.
 
@@ -93,14 +94,11 @@ The [Publish](.github/workflows/publish.yml) workflow runs on every push to `mai
 - When the version has no GitHub release, the workflow creates the `v<version>` tag and the release, at the commit that npm published.
 - When npm has the version and the release exists, the workflow does nothing.
 
-To release what is on `main`, change the version in a commit, then push the commit or merge its pull request:
+The version of the package is pstack's version. `npm run sync` writes it, so a sync pull request that brings a new pstack version releases that version when you merge it. Do not change the version by hand: `npm run check` fails when it differs from pstack's.
 
-```bash
-npm version <level> --no-git-tag-version
-git commit package.json package-lock.json --message "v$(node -p 'require("./package.json").version')"
-```
+A change that pstack did not cause, such as a fix to `extension/instructions.md`, has no version of its own. The `release` branch has the change at once, and npm has it with the next pstack version.
 
-`<level>` is `patch`, `minor`, or `major`. The workflow publishes under the `latest` tag, so it cannot publish a prerelease such as `1.0.0-rc.1`. A sync pull request can carry the commit: push it to the `sync/pstack` branch before you merge.
+`npm run sync` stops when pstack's version is not a release version such as `1.2.3`, because the workflow publishes under the `latest` tag and npm refuses that tag for a prerelease.
 
 If a release fails, fix the cause, then run the workflow again with `gh workflow run publish.yml`. A version that is still unpublished goes out with the next push to `main`, whatever that push changes.
 
