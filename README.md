@@ -55,7 +55,8 @@ The delegates run on `anthropic/claude-opus-5.5`. To change one, use a [director
 
 `scripts/sync.ts` fetches `pstack/` from cursor/plugins and writes `extension/skills/`, `extension/subagents/`, and `upstream/`. Do not edit those folders by hand.
 
-- **Skills.** The script keeps `name` and `description` in the frontmatter of each `SKILL.md`, drops the Cursor-only fields, and adds `deferred: true`. It copies every other file of the skill as it is.
+- **Skills.** The script keeps `name` and `description` in the frontmatter of each `SKILL.md`, drops the Cursor-only fields, and adds `deferred: true`. It copies every other file of the skill as it is, except tests.
+- **Tests.** The script leaves out the tests of a skill's scripts: a `test` folder under `scripts/`, and each `*.test.*` and `*.test-helper.*` file. They are most of pstack's files, and no skill tells an agent to run them. If a script that ships imports one of them, the sync stops.
 - **Links.** A relative link to a pstack file that the extension leaves out, such as the guide, becomes a link to that file on GitHub, at the synced commit.
 - **Agents.** Each file in `pstack/agents/` becomes a subagent. `agent.ts` holds the description and the model, mapped from the Cursor slug to an AI Gateway model. `instructions.md` holds a line that tells the subagent it is a pstack delegate, then the body of the agent, then `extension/instructions.md`. `sandbox.ts` shares the sandbox of the parent.
 - **Reference files.** `upstream/LICENSE` is pstack's license. `upstream/claude-code-adapter.md` is pstack's own map of Cursor names to Claude Code.
