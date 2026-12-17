@@ -56,6 +56,46 @@ test("a link to a pstack file that the extension leaves out points at that file 
   );
 });
 
+test("the tests of a skill's scripts are left out, and a link to one points at the synced commit", () => {
+  const body = "[run](scripts/run.ts) [case](scripts/test/corpus/a.tla) [suite](scripts/test) [notes](references/test/notes.md)\n";
+  const out = render(
+    pstack({
+      "skills/chart/SKILL.md": `---\nname: chart\ndescription: Charts.\n---\n${body}`,
+      "skills/chart/references/test/notes.md": "notes\n",
+      "skills/chart/scripts/run.ts": 'import { latest } from "./latest/index.ts";\n',
+      "skills/chart/scripts/latest/index.ts": "export const latest = 1;\n",
+      "skills/chart/scripts/run.test.ts": 'import "./fakes.test-helper.ts";\n',
+      "skills/chart/scripts/fakes.test-helper.ts": "",
+      "skills/chart/scripts/lean/test/proof.lean": "",
+      "skills/chart/scripts/test/corpus/a.tla": "",
+    }),
+    ADAPTER,
+  );
+  assert.deepEqual(
+    [...out.keys()].filter((path) => path.startsWith("extension/skills/")),
+    [
+      "extension/skills/chart/SKILL.md",
+      "extension/skills/chart/references/test/notes.md",
+      "extension/skills/chart/scripts/run.ts",
+      "extension/skills/chart/scripts/latest/index.ts",
+    ],
+  );
+  const pstackUrl = `https://github.com/cursor/plugins/blob/${COMMIT}/pstack`;
+  assert.ok(
+    read(out, "extension/skills/chart/SKILL.md").endsWith(
+      `[run](scripts/run.ts) [case](${pstackUrl}/skills/chart/scripts/test/corpus/a.tla) [suite](${pstackUrl.replace("/blob/", "/tree/")}/skills/chart/scripts/test) [notes](references/test/notes.md)\n`,
+    ),
+  );
+});
+
+test("a script that imports a file the extension leaves out stops the sync", () => {
+  const files = {
+    "skills/chart/scripts/run.ts": 'import { cases } from "./test/cases.ts";\n',
+    "skills/chart/scripts/test/cases.ts": "export const cases = [];\n",
+  };
+  assert.throws(() => render(pstack(files), ADAPTER), /skills\/chart\/scripts\/run\.ts imports skills\/chart\/scripts\/test\/cases\.ts/);
+});
+
 test("a supporting file keeps its bytes and its executable bit", () => {
   const script = { bytes: Buffer.from([0x23, 0x21, 0xff]), executable: true };
   const { commit, files } = pstack({});

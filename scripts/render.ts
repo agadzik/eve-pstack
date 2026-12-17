@@ -23,6 +23,10 @@ const UPSTREAM_URL = "https://github.com/cursor/plugins";
 const UPSTREAM_PATH = "pstack";
 const FRONTMATTER = /^---\n([\s\S]*?)\n---\n/;
 const LINK = /\]\(([^)\s]+)\)/g;
+// The tests of a skill's scripts, with the fixtures and helpers that only those tests use. No skill tells an agent
+// to run them, and they are most of pstack's files, so the extension leaves them out.
+const SCRIPT_TEST = /^skills\/[^/]+\/scripts\/(?:.+\/)?(?:test(?:\/.+)?|[^/]+\.test(?:-helper)?\.[^/]+)$/;
+const RELATIVE_IMPORT = /\b(?:from|import|require)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g;
 const CURSOR_CLAUDE_SLUG = /^claude-([a-z]+)-(\d+)-(\d+)-(low|medium|high|xhigh)(?:-fast)?$/;
 // In Cursor, an agent with no `model` runs on its parent's model. eve requires one.
 const DEFAULT_MODEL: EveModel = { model: "anthropic/claude-opus-5.5", reasoning: "medium" };
@@ -48,7 +52,7 @@ interface EveModel {
 export function render(upstream: Upstream, adapter: string): Tree {
   const out = new Map<string, TreeFile>();
   for (const [path, file] of upstream.files) {
-    if (path.startsWith("skills/")) {
+    if (shipsWithSkill(path)) {
       out.set(`extension/${path}`, renderSkillFile(path, file, upstream));
       continue;
     }
@@ -63,12 +67,30 @@ export function render(upstream: Upstream, adapter: string): Tree {
   return out;
 }
 
+/** Whether the extension ships the pstack file or folder at `path` in a skill. */
+function shipsWithSkill(path: string): boolean {
+  return path.startsWith("skills/") && !SCRIPT_TEST.test(path);
+}
+
 function renderSkillFile(path: string, file: TreeFile, upstream: Upstream): TreeFile {
-  if (!path.endsWith(".md")) return file;
   const text = file.bytes.toString("utf8");
+  if (!path.endsWith(".md")) {
+    assertImportsShip(path, text);
+    return file;
+  }
   const isSkill = /^skills\/[^/]+\/SKILL\.md$/.test(path);
-  const linked = absolutizeLinks(path, isSkill ? deferSkill(path, text) : text, upstream, (target) => !target.startsWith("skills/"));
+  const linked = absolutizeLinks(path, isSkill ? deferSkill(path, text) : text, upstream, (target) => !shipsWithSkill(target));
   return { bytes: Buffer.from(linked), executable: file.executable };
+}
+
+// A script that imports a file the extension leaves out fails when an agent runs it, so the sync stops instead.
+function assertImportsShip(path: string, text: string): void {
+  for (const [, specifier] of text.matchAll(RELATIVE_IMPORT)) {
+    const target = posix.join(posix.dirname(path), specifier);
+    if (SCRIPT_TEST.test(target)) {
+      throw new Error(`${path} imports ${target}, which the extension leaves out as a test file. Narrow SCRIPT_TEST in scripts/render.ts so that the file ships.`);
+    }
+  }
 }
 
 // Cursor hides a pstack skill from the model and loads it by path. eve's equivalent is a deferred skill.
