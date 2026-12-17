@@ -74,7 +74,7 @@ The script does not rewrite the body of a skill. pstack skills use Cursor names,
 
 The [Sync pstack](.github/workflows/sync.yml) workflow runs `npm run sync` every night, and when you start it by hand. When pstack changed, the workflow runs `npm run verify`, then opens a pull request from the `sync/pstack` branch. GitHub holds the CI of that pull request until you select **Approve workflows to run**.
 
-The workflow rewrites the `sync/pstack` branch when pstack or `main` changes. It leaves the branch alone while the last commit on the branch is yours, so you can push a fix to the pull request.
+The workflow rewrites the `sync/pstack` branch when pstack or `main` changes. While the pull request is open, it leaves the branch alone if the last commit on the branch is yours, so you can push a fix to the pull request.
 
 When a sync changes `upstream/claude-code-adapter.md`, pstack uses a Cursor name in a new way. Update `extension/instructions.md` to match, then run `npm run sync -- --ref <commit>` with the commit in the lock, because each subagent holds a copy of those instructions.
 

@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# An explicit shell runs with `-eo pipefail`. The default shell has no pipefail,
+# so a lookup that fails inside a pipe would not stop the step.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -44,7 +50,8 @@ jobs:
       - name: Publish the built package to the release branch
         run: |
           # A rerun of an old run, or a run that finishes late, must not replace a newer release.
-          if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then
+          main=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$main" != "$GITHUB_SHA" ]; then
             echo "main moved past ${GITHUB_SHA::7}, so the run for the newer commit publishes the release."
             exit 0
           fi

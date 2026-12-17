@@ -16,6 +16,12 @@ permissions:
 concurrency:
   group: sync-pstack
 
+# An explicit shell runs with `-eo pipefail`. The default shell has no pipefail,
+# so a lookup that fails inside a pipe would not stop the step.
+defaults:
+  run:
+    shell: bash
+
 env:
   BRANCH: sync/pstack
   BOT_EMAIL: "41898282+github-actions[bot]@users.noreply.github.com"
