@@ -1,0 +1,128 @@
+name: Publish
+
+# Publishes the version in package.json to npm when npm does not have it yet, then creates the
+# GitHub release for it. To release, change the version on main. See "Publish to npm" in the README.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write # The job creates the tag and the GitHub release.
+  id-token: write # npm trusts this workflow through OIDC, so the job needs no npm token.
+
+concurrency:
+  group: publish
+
+# An explicit shell runs with `-eo pipefail`. The default shell has no pipefail,
+# so a lookup that fails inside a pipe would not stop the step.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  npm:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Decide what to publish
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=$(jq -r .name package.json)
+          version=$(jq -r .version package.json)
+          tag="v$version"
+          registry=https://registry.npmjs.org
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+          # Only the tip of main publishes. A rerun of an old run would publish a tree that main has moved past.
+          main=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$main" != "$GITHUB_SHA" ]; then
+            echo "::notice::main moved past ${GITHUB_SHA::7}, so the run for the newer commit decides what to publish."
+            exit 0
+          fi
+
+          # Prints the HTTP status of a URL: 200 when it exists, 404 when it does not.
+          status() {
+            curl --silent --retry 3 --max-time 30 --output /dev/null --write-out '%{http_code}' "$@"
+          }
+
+          case "$(status "$registry/$name")" in
+            200) ;;
+            404)
+              echo "::notice::$name is not on npm, so this run publishes nothing. npm trusts a workflow only for a package that exists. Publish the first version by hand, as the README says."
+              exit 0
+              ;;
+            *)
+              echo "::error::The npm registry did not say whether $name exists."
+              exit 1
+              ;;
+          esac
+
+          case "$(status "$registry/$name/$version")" in
+            200)
+              echo "$name@$version is already on npm."
+              # An earlier run or a person published this version. npm records the commit
+              # that it came from, and that commit is the one to tag, not this one.
+              commit=$(curl --silent --fail --retry 3 --max-time 30 "$registry/$name/$version" | jq -r '.gitHead // empty')
+              ;;
+            404)
+              echo "publish=true" >> "$GITHUB_OUTPUT"
+              commit=$GITHUB_SHA
+              ;;
+            *)
+              echo "::error::The npm registry did not say whether $name@$version exists."
+              exit 1
+              ;;
+          esac
+
+          # GitHub ignores the target of a new release when its tag exists, so an existing tag must name the commit.
+          tagged=$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" | tail -n 1 | cut -f1)
+          if [ -n "$tagged" ] && [ -n "$commit" ] && [ "$tagged" != "$commit" ]; then
+            echo "::error::The tag $tag names ${tagged::7}, but the commit of $name@$version is ${commit::7}. Delete the tag or move it."
+            exit 1
+          fi
+
+          case "$(status --header "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$tag")" in
+            200) exit 0 ;;
+            404) ;;
+            *)
+              echo "::error::GitHub did not say whether the release $tag exists."
+              exit 1
+              ;;
+          esac
+          if [ -z "$commit" ]; then
+            echo "::warning::npm records no commit for $name@$version, so this run cannot tell which commit to tag. Create the release $tag by hand."
+            exit 0
+          fi
+          echo "target=$commit" >> "$GITHUB_OUTPUT"
+
+      # No `registry-url`: it would write a placeholder token, and npm takes the registry from publishConfig.
+      - uses: actions/setup-node@v7
+        if: steps.plan.outputs.publish
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - if: steps.plan.outputs.publish
+        run: npm ci
+      - if: steps.plan.outputs.publish
+        run: npm run verify
+      - name: Check that the generated files match the locked pstack commit
+        if: steps.plan.outputs.publish
+        run: npm run check
+      - name: Publish to npm
+        if: steps.plan.outputs.publish
+        run: npm publish
+
+      - name: Create the GitHub release
+        if: steps.plan.outputs.target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          TARGET: ${{ steps.plan.outputs.target }}
+        run: gh release create "$TAG" --target "$TARGET" --title "$TAG" --generate-notes

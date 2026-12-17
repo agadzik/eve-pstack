@@ -49,5 +49,8 @@
   },
   "engines": {
     "node": ">=24"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/"
   }
 }
