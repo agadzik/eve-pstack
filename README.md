@@ -1,0 +1,99 @@
+# eve-pstack
+
+[pstack](https://github.com/cursor/plugins/tree/main/pstack) as an [eve extension](https://eve.dev/docs/extensions). Mount it in an eve agent that writes code. The agent gets every pstack skill, the `poteto-agent` and `comment-sicko` subagents, and instructions that map pstack's Cursor names to eve.
+
+A script generates the skills and the subagents from cursor/plugins. A nightly workflow runs the script and opens a pull request when pstack changes.
+
+## Use it in a worker subagent
+
+1. Install the `release` branch in the project of the agent. The agent needs eve 1.12.0 or later.
+
+	```bash
+	npm install github:agadzik/eve-pstack#release
+	```
+
+	With pnpm, run `pnpm add github:agadzik/eve-pstack#release`. The `release` branch holds the built package, so the install runs no build script. To get a newer build, run the same command again.
+
+2. Mount the extension in the subagent. The file name is the prefix of every pstack skill and subagent, and the instructions assume `pstack`.
+
+	```ts
+	// agent/subagents/worker/extensions/pstack.ts
+	export { default } from "eve-pstack";
+	```
+
+3. Tell the worker when to use pstack. The extension describes pstack to the worker, but the worker's own instructions decide when it applies. To run every task in poteto mode, add this line to `agent/subagents/worker/instructions.md`:
+
+	```md
+	Before any other work, load the `pstack__poteto-mode` skill with `eve__skill` and follow it.
+	```
+
+4. Give the worker its own [sandbox](https://eve.dev/docs/sandbox), one that runs real processes. pstack reads its playbooks from the sandbox and runs `git`. Do not share the parent's sandbox with `defineParentSandbox()`: eve rejects a subagent that has skill files and shares its parent's sandbox.
+
+To mount the extension in a root agent instead, put the same file in `agent/extensions/pstack.ts`.
+
+The worker's instructions stay in charge. The extension tells the worker that pstack grants no permission, so a pstack playbook that says to push or to open a pull request does so only when the worker's instructions or the task allow it.
+
+## What the extension adds
+
+| Contribution | Names in the agent | Generated from |
+| --- | --- | --- |
+| Skills | `pstack__<name>`, such as `pstack__poteto-mode` and `pstack__architect` | `pstack/skills/` |
+| Subagents | `pstack__poteto-agent`, `pstack__comment-sicko` | `pstack/agents/` |
+| Instructions | One system fragment | [`extension/instructions.md`](extension/instructions.md), written by hand |
+
+Every skill is deferred. eve keeps a deferred skill out of the agent's context until the agent loads it by name, which is how pstack works in Cursor: `poteto-mode` names the skill that each step needs. The files of a skill, such as the playbooks of `poteto-mode`, are in the sandbox at `$HOME/.agents/skills/pstack__<name>/`. In a host sandbox, they are under `$EVE_SKILLS_DIR` instead.
+
+Each subagent shares the sandbox of the agent that calls it, so it works in the same checkout. A subagent has no skills of its own. It reads pstack's skill files from the shared sandbox. It also has none of the caller's instructions or tools, so the caller puts its limits in the message.
+
+A declared eve subagent has no built-in `agent` tool, so a worker subagent delegates to `pstack__poteto-agent`. Every delegate then runs on one model, and a pstack skill that asks for a panel of different models, such as `arena` or `interrogate`, runs its panel on that one model. A root agent delegates to copies of itself with `agent`, and can offer other models with [`agent({ models })`](https://eve.dev/docs/concepts/built-in-tools#agent).
+
+### Change a delegate
+
+The delegates run on `anthropic/claude-opus-5.5`. To change one, use a [directory mount](https://eve.dev/docs/extensions#override-a-contribution) and add a subagent with the same name. Your subagent replaces the whole pstack subagent, so start from a copy of its folder in [`extension/subagents/`](extension/subagents).
+
+## How the script changes pstack
+
+`scripts/sync.ts` fetches `pstack/` from cursor/plugins and writes `extension/skills/`, `extension/subagents/`, and `upstream/`. Do not edit those folders by hand.
+
+- **Skills.** The script keeps `name` and `description` in the frontmatter of each `SKILL.md`, drops the Cursor-only fields, and adds `deferred: true`. It copies every other file of the skill as it is.
+- **Links.** A relative link to a pstack file that the extension leaves out, such as the guide, becomes a link to that file on GitHub, at the synced commit.
+- **Agents.** Each file in `pstack/agents/` becomes a subagent. `agent.ts` holds the description and the model, mapped from the Cursor slug to an AI Gateway model. `instructions.md` holds a line that tells the subagent it is a pstack delegate, then the body of the agent, then `extension/instructions.md`. `sandbox.ts` shares the sandbox of the parent.
+- **Reference files.** `upstream/LICENSE` is pstack's license. `upstream/claude-code-adapter.md` is pstack's own map of Cursor names to Claude Code.
+
+The script does not rewrite the body of a skill. pstack skills use Cursor names, such as `Task` and `subagent_type: generalPurpose`, and `extension/instructions.md` tells the agent what each name means in eve. pstack supports Claude Code the same way, with one adapter file, so a change to a skill upstream needs no change here.
+
+## Keep it in sync with pstack
+
+`pstack.lock.json` records the last cursor/plugins commit that changed `pstack/`, the git tree of `pstack/` at that commit, and the pstack version. A commit to another plugin in cursor/plugins does not change the lock.
+
+| Command | Result |
+| --- | --- |
+| `npm run sync` | Regenerates the files from `main` and updates the lock. The lock changes only when `pstack/` changed. |
+| `npm run sync -- --ref <ref>` | Regenerates the files from a branch, a tag, or a full commit SHA. |
+| `npm run check` | Fails when the committed files differ from a new render of the locked commit. CI runs it. |
+
+The [Sync pstack](.github/workflows/sync.yml) workflow runs `npm run sync` every night, and when you start it by hand. When pstack changed, the workflow runs `npm run verify`, then opens a pull request from the `sync/pstack` branch. GitHub holds the CI of that pull request until you select **Approve workflows to run**.
+
+The workflow rewrites the `sync/pstack` branch when pstack or `main` changes. While the pull request is open, it leaves the branch alone if the last commit on the branch is yours, so you can push a fix to the pull request.
+
+When a sync changes `upstream/claude-code-adapter.md`, pstack uses a Cursor name in a new way. Update `extension/instructions.md` to match, then run `npm run sync -- --ref <commit>` with the commit in the lock, because each subagent holds a copy of those instructions.
+
+After a push to `main` passes CI, the [CI](.github/workflows/ci.yml) workflow builds the package and commits it to the `release` branch.
+
+Two repository settings matter:
+
+- The workflow can open a pull request only when **Allow GitHub Actions to create and approve pull requests** is on, under **Settings**, **Actions**, **General**.
+- GitHub turns off a scheduled workflow after 60 days without activity in the repository. Turn it on again from the **Actions** tab.
+
+## Develop
+
+```bash
+npm install
+npm run verify
+```
+
+`npm run verify` runs the type check, the tests of the script, the extension build, and a smoke test. The smoke test mounts the built extension in a throwaway agent, at the root and in a `worker` subagent, and checks the names that eve compiles.
+
+## License
+
+MIT. The skills and the agents come from pstack, which is MIT licensed. See [`upstream/LICENSE`](upstream/LICENSE).
