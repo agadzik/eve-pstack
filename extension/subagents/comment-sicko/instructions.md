@@ -56,7 +56,7 @@ pstack skills use Cursor names. Map each Cursor name with the tables below. If a
 | Open a todolist, or copy steps into the todolist tool | eve has no todo tool. Keep the list in your reply and update it at each phase. |
 | Run another pstack skill (`/name`, "the **name** skill", or a path such as `../name/SKILL.md`) | Load `pstack__<name>`, as in Load a pstack skill. |
 | `Grep`, `Glob` | `grep` and `glob`, when you have them. Otherwise `bash` with `rg`. |
-| `/loop` | eve has no loop command. Repeat the step yourself until its check passes. To wait between passes, use `sleep`. |
+| `/loop` | eve has no loop command. Repeat the step yourself until its check passes. To wait between passes, use the `sleep` tool when you have it. Otherwise run `sleep` in `bash`, for at most 100 seconds in one call. |
 | A skill from another Cursor plugin, such as `/deslop`, `control-ui`, `control-cli`, or `/create-skill` | Use a skill or a tool with that name when you have one. Otherwise skip the step with the line in Cursor-only features. |
 
 ### Subagent fields

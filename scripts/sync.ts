@@ -18,9 +18,9 @@ const REPOSITORY = "https://github.com/cursor/plugins.git";
 const PSTACK = "pstack";
 
 interface Lock {
-  /** A cursor/plugins commit whose `pstack/` folder is `tree`. */
+  /** The last cursor/plugins commit that changed `pstack/`. */
   readonly commit: string;
-  /** The git tree of `pstack/`. Unlike `commit`, it changes only when pstack changes. */
+  /** The git tree of `pstack/` at `commit`. */
   readonly tree: string;
   /** The version in pstack's `plugin.json`. */
   readonly version: string;
@@ -50,15 +50,18 @@ function readTree(root: string): Map<string, TreeFile> {
   return tree;
 }
 
-// Fetches only the blobs under pstack/ into `dir`, because cursor/plugins holds many other plugins.
+// Fetches the history of `ref` and the blobs under pstack/ into `dir`, then checks out the last commit that
+// changed pstack/. cursor/plugins holds many other plugins, and a commit to one of them must not change the lock.
 function fetchUpstream(dir: string, ref: string): { commit: string; tree: string } {
   const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
   git("init", "--quiet");
   git("remote", "add", "origin", REPOSITORY);
   git("sparse-checkout", "set", PSTACK);
-  git("fetch", "--quiet", "--depth=1", "--filter=blob:none", "origin", ref);
-  git("checkout", "--quiet", "FETCH_HEAD");
-  return { commit: git("rev-parse", "HEAD"), tree: git("rev-parse", `HEAD:${PSTACK}`) };
+  git("fetch", "--quiet", "--filter=blob:none", "origin", ref);
+  const commit = git("log", "-1", "--format=%H", "FETCH_HEAD", "--", PSTACK);
+  if (commit === "") throw new Error(`${ref} has no commit that changed ${PSTACK}/`);
+  git("checkout", "--quiet", commit);
+  return { commit, tree: git("rev-parse", `${commit}:${PSTACK}`) };
 }
 
 function readGenerated(): Tree {
@@ -88,10 +91,9 @@ function drift(want: Tree, have: Tree): string[] {
 
 function main(): void {
   const { values } = parseArgs({ options: { check: { type: "boolean", default: false }, ref: { type: "string" } } });
-  const previous = readLock();
   if (values.check && values.ref !== undefined) throw new Error("--check renders the commit in pstack.lock.json, so it takes no --ref");
-  if (values.check && !previous) throw new Error("pstack.lock.json is missing. Run `npm run sync` first.");
-  const locked = values.check ? previous : undefined;
+  const locked = values.check ? readLock() : undefined;
+  if (values.check && !locked) throw new Error("pstack.lock.json is missing. Run `npm run sync` first.");
 
   const dir = mkdtempSync(join(tmpdir(), "pstack-"));
   try {
@@ -100,17 +102,15 @@ function main(): void {
     const plugin: unknown = JSON.parse(files.get("plugin.json")?.bytes.toString("utf8") ?? "null");
     const version = (plugin as { version?: unknown } | null)?.version;
     if (typeof version !== "string") throw new Error(`${PSTACK}/plugin.json has no version`);
-    // cursor/plugins gets commits that do not touch pstack. Keep the locked commit for those, so that a sync changes nothing.
-    const commit = previous?.tree === fetched.tree ? previous.commit : fetched.commit;
-    const lock: Lock = { commit, tree: fetched.tree, version };
+    const lock: Lock = { ...fetched, version };
 
-    const rendered = render({ files, commit }, readFileSync(ADAPTER_PATH, "utf8"));
+    const rendered = render({ files, commit: lock.commit }, readFileSync(ADAPTER_PATH, "utf8"));
     const count = (file: RegExp) => [...rendered.keys()].filter((path) => file.test(path)).length;
-    const summary = `pstack ${version} at ${commit.slice(0, 12)}: ${count(/^extension\/skills\/[^/]+\/SKILL\.md$/)} skills, ${count(/^extension\/subagents\/[^/]+\/agent\.ts$/)} subagents`;
+    const summary = `pstack ${version} at ${lock.commit.slice(0, 12)}: ${count(/^extension\/skills\/[^/]+\/SKILL\.md$/)} skills, ${count(/^extension\/subagents\/[^/]+\/agent\.ts$/)} subagents`;
 
     if (locked) {
-      if (lock.tree !== locked.tree || lock.version !== locked.version) {
-        throw new Error(`pstack.lock.json does not match pstack/ at ${locked.commit}, which has tree ${lock.tree} and version ${lock.version}`);
+      if (lock.commit !== locked.commit || lock.tree !== locked.tree || lock.version !== locked.version) {
+        throw new Error(`pstack.lock.json does not match cursor/plugins at ${locked.commit}. The lock should be ${JSON.stringify(lock)}`);
       }
       const drifted = drift(rendered, readGenerated());
       for (const path of drifted.slice(0, 20)) console.log(path);

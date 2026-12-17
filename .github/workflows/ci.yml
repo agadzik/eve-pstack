@@ -43,6 +43,13 @@ jobs:
       - run: npm ci
       - name: Publish the built package to the release branch
         run: |
+          # A rerun of an old run, or a run that finishes late, must not replace a newer release.
+          if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then
+            echo "main moved past ${GITHUB_SHA::7}, so the run for the newer commit publishes the release."
+            exit 0
+          fi
+
+          # `npm ci` ran `prepare`, which built dist/.
           npm pack --ignore-scripts --loglevel=error --pack-destination "$RUNNER_TEMP"
           mkdir "$RUNNER_TEMP/release"
           tar -xzf "$RUNNER_TEMP"/eve-pstack-*.tgz -C "$RUNNER_TEMP/release" --strip-components=1
@@ -55,6 +62,7 @@ jobs:
           parent=$(git ls-remote origin refs/heads/release | cut -f1)
           if [ -n "$parent" ]; then
             git fetch --quiet --depth=1 origin release
+            parent=$(git rev-parse FETCH_HEAD)
             if [ "$(git rev-parse "$parent^{tree}")" = "$tree" ]; then
               echo "The release branch already has this build."
               exit 0

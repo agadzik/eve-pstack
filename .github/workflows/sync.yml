@@ -46,20 +46,28 @@ jobs:
             echo "pstack did not change."
             exit 0
           fi
+          # Each lookup must succeed. A lookup that fails stops the run, so that the push
+          # never replaces a branch that this step did not inspect.
+          open=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')
+          tip=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
+          if [ -n "$tip" ]; then
+            git fetch --quiet --depth=1 origin "$BRANCH"
+            tip=$(git rev-parse FETCH_HEAD)
+          fi
           # Skip only when an open pull request holds exactly this sync. A pushed branch with
           # no pull request means that an earlier run failed, so this run must finish the job.
-          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ] &&
-            git fetch --quiet --depth=1 origin "$BRANCH"; then
-            if [ "$(git log -1 --format=%ae FETCH_HEAD)" != "$BOT_EMAIL" ]; then
+          if [ -n "$open" ] && [ -n "$tip" ]; then
+            if [ "$(git log -1 --format=%ae "$tip")" != "$BOT_EMAIL" ]; then
               echo "::notice::The last commit on $BRANCH is not from this workflow, so the workflow leaves the branch alone."
               exit 0
             fi
-            if git diff --cached --quiet FETCH_HEAD; then
+            if git diff --cached --quiet "$tip"; then
               echo "The open pull request already has this sync."
               exit 0
             fi
           fi
           echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "tip=$tip" >> "$GITHUB_OUTPUT"
 
       # Fail here, before the pull request exists, when the new pstack does not build.
       - name: Verify
@@ -71,6 +79,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TIP: ${{ steps.changes.outputs.tip }}
         run: |
           old=$(git show HEAD:pstack.lock.json | jq -r .commit)
           new=$(jq -r .commit pstack.lock.json)
@@ -88,7 +97,8 @@ jobs:
           git config user.email "$BOT_EMAIL"
           git switch --quiet --force-create "$BRANCH"
           git commit --quiet --message "$title"
-          git push --quiet --force origin "$BRANCH"
+          # The lease refuses the push when the branch moved after the step above inspected it.
+          git push --quiet --force-with-lease="refs/heads/$BRANCH:$TIP" origin "$BRANCH"
 
           if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
             gh pr edit "$BRANCH" --title "$title" --body "$body"

@@ -64,7 +64,7 @@ The script does not rewrite the body of a skill. pstack skills use Cursor names,
 
 ## Keep it in sync with pstack
 
-`pstack.lock.json` records the cursor/plugins commit that the generated files come from, the git tree of `pstack/` at that commit, and the pstack version.
+`pstack.lock.json` records the last cursor/plugins commit that changed `pstack/`, the git tree of `pstack/` at that commit, and the pstack version. A commit to another plugin in cursor/plugins does not change the lock.
 
 | Command | Result |
 | --- | --- |
