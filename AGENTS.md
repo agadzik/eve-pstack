@@ -16,6 +16,8 @@ This package is an eve extension that packages pstack, from `pstack/` in cursor/
 - `npm run check` compares the generated files with the locked pstack commit. It needs network access.
 - `npm run sync` pulls the latest pstack. The `Sync pstack` workflow does this every night, so run it by hand only to test a change.
 
+Agents install the `release` branch, which the CI workflow builds from `main`. Never commit to `release` by hand.
+
 ## eve extension rules
 
 Before you write extension code, read the Extensions guide in the installed eve package, at `node_modules/eve/docs/extensions/index.md`. If the package docs are missing, use https://eve.dev/docs/extensions.

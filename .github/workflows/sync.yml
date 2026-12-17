@@ -18,6 +18,7 @@ concurrency:
 
 env:
   BRANCH: sync/pstack
+  BOT_EMAIL: "41898282+github-actions[bot]@users.noreply.github.com"
 
 jobs:
   sync:
@@ -37,18 +38,30 @@ jobs:
 
       - name: Look for changes
         id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git add --all
           if git diff --cached --quiet; then
             echo "pstack did not change."
-          elif git fetch --quiet origin "$BRANCH" 2>/dev/null &&
-            [ "$(git show FETCH_HEAD:pstack.lock.json | jq -r .tree)" = "$(jq -r .tree pstack.lock.json)" ]; then
-            echo "The $BRANCH branch already has this pstack."
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          # Skip only when an open pull request holds exactly this sync. A pushed branch with
+          # no pull request means that an earlier run failed, so this run must finish the job.
+          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ] &&
+            git fetch --quiet --depth=1 origin "$BRANCH"; then
+            if [ "$(git log -1 --format=%ae FETCH_HEAD)" != "$BOT_EMAIL" ]; then
+              echo "::notice::The last commit on $BRANCH is not from this workflow, so the workflow leaves the branch alone."
+              exit 0
+            fi
+            if git diff --cached --quiet FETCH_HEAD; then
+              echo "The open pull request already has this sync."
+              exit 0
+            fi
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
 
-      # GitHub starts no workflow for a pull request that GITHUB_TOKEN opens, so CI cannot verify it.
+      # Fail here, before the pull request exists, when the new pstack does not build.
       - name: Verify
         if: steps.changes.outputs.changed
         run: npm run verify
@@ -65,14 +78,14 @@ jobs:
           body=$(cat <<EOF
           Syncs pstack from cursor/plugins@${old:0:7} to cursor/plugins@${new:0:7}. See the [upstream changes](https://github.com/cursor/plugins/compare/${old}...${new}).
 
-          \`npm run verify\` passed in [the workflow run]($RUN_URL) that opened this pull request. CI does not run here, because GitHub starts no workflow for a pull request that \`GITHUB_TOKEN\` opens.
+          \`npm run verify\` passed in [the workflow run]($RUN_URL) that opened this pull request. GitHub holds the CI of a pull request that a workflow opens. To run CI here, select **Approve workflows to run**.
 
-          If \`upstream/claude-code-adapter.md\` changed, pstack uses a Cursor name in a new way. Update \`extension/instructions.md\` to match, then run \`npm run sync -- --ref ${new}\`.
+          If \`upstream/claude-code-adapter.md\` changed, pstack uses a Cursor name in a new way. Update \`extension/instructions.md\` to match, then run \`npm run sync -- --ref ${new}\`. You can push that commit to this branch. The workflow leaves the branch alone while its last commit is yours.
           EOF
           )
 
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email "$BOT_EMAIL"
           git switch --quiet --force-create "$BRANCH"
           git commit --quiet --message "$title"
           git push --quiet --force origin "$BRANCH"

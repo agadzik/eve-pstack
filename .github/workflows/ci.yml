@@ -23,3 +23,43 @@ jobs:
       - run: npm run verify
       - name: Check that the generated files match the locked pstack commit
         run: npm run check
+
+  # An agent installs the `release` branch, which holds the built package and no script to run.
+  # An install of `main` has to build the package, and npm and pnpm can refuse to do that.
+  release:
+    if: github.event_name == 'push'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Publish the built package to the release branch
+        run: |
+          npm pack --ignore-scripts --loglevel=error --pack-destination "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/release"
+          tar -xzf "$RUNNER_TEMP"/eve-pstack-*.tgz -C "$RUNNER_TEMP/release" --strip-components=1
+          # npm runs `prepare` when it installs from git, and the release has no source to build.
+          (cd "$RUNNER_TEMP/release" && npm pkg delete scripts devDependencies)
+
+          export GIT_INDEX_FILE="$RUNNER_TEMP/release-index"
+          git --work-tree="$RUNNER_TEMP/release" add --all --force
+          tree=$(git write-tree)
+          parent=$(git ls-remote origin refs/heads/release | cut -f1)
+          if [ -n "$parent" ]; then
+            git fetch --quiet --depth=1 origin release
+            if [ "$(git rev-parse "$parent^{tree}")" = "$tree" ]; then
+              echo "The release branch already has this build."
+              exit 0
+            fi
+          fi
+          commit=$(git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit-tree "$tree" ${parent:+-p "$parent"} -m "Release ${GITHUB_SHA::7}, pstack $(jq -r .version pstack.lock.json)")
+          git push origin "$commit:refs/heads/release"

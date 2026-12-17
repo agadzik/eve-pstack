@@ -57,7 +57,7 @@ try {
     assert.ok(`pstack__${name}` in info.toolInputSchemas.subagents, `the root agent has no pstack__${name}`);
     assert.ok(`worker/pstack__${name}` in info.toolInputSchemas.subagents, `worker has no pstack__${name}`);
   }
-  console.log(`eve mounts ${skills.length} skills and ${subagents.length} subagents at the root and in a subagent.`);
+  console.log(`eve compiles ${skills.length} skills at the root, and ${subagents.length} subagents at the root and in a worker subagent.`);
 } finally {
   rmSync(app, { recursive: true, force: true });
 }

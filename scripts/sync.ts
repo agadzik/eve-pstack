@@ -50,16 +50,15 @@ function readTree(root: string): Map<string, TreeFile> {
   return tree;
 }
 
-// Fetches only the blobs under pstack/, because cursor/plugins holds many other plugins.
-function fetchUpstream(ref: string): { dir: string; commit: string; tree: string } {
-  const dir = mkdtempSync(join(tmpdir(), "pstack-"));
+// Fetches only the blobs under pstack/ into `dir`, because cursor/plugins holds many other plugins.
+function fetchUpstream(dir: string, ref: string): { commit: string; tree: string } {
   const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
   git("init", "--quiet");
   git("remote", "add", "origin", REPOSITORY);
   git("sparse-checkout", "set", PSTACK);
   git("fetch", "--quiet", "--depth=1", "--filter=blob:none", "origin", ref);
   git("checkout", "--quiet", "FETCH_HEAD");
-  return { dir, commit: git("rev-parse", "HEAD"), tree: git("rev-parse", `HEAD:${PSTACK}`) };
+  return { commit: git("rev-parse", "HEAD"), tree: git("rev-parse", `HEAD:${PSTACK}`) };
 }
 
 function readGenerated(): Tree {
@@ -92,39 +91,43 @@ function main(): void {
   const previous = readLock();
   if (values.check && values.ref !== undefined) throw new Error("--check renders the commit in pstack.lock.json, so it takes no --ref");
   if (values.check && !previous) throw new Error("pstack.lock.json is missing. Run `npm run sync` first.");
+  const locked = values.check ? previous : undefined;
 
-  const upstream = fetchUpstream(values.check && previous ? previous.commit : (values.ref ?? "main"));
+  const dir = mkdtempSync(join(tmpdir(), "pstack-"));
   try {
-    const source = readTree(join(upstream.dir, PSTACK));
-    const rendered = render(source, readFileSync(ADAPTER_PATH, "utf8"));
-    const skills = [...rendered.keys()].filter((path) => /^extension\/skills\/[^/]+\/SKILL\.md$/.test(path)).length;
-    const subagents = [...rendered.keys()].filter((path) => /^extension\/subagents\/[^/]+\/agent\.ts$/.test(path)).length;
+    const fetched = fetchUpstream(dir, locked?.commit ?? values.ref ?? "main");
+    const files = readTree(join(dir, PSTACK));
+    const plugin: unknown = JSON.parse(files.get("plugin.json")?.bytes.toString("utf8") ?? "null");
+    const version = (plugin as { version?: unknown } | null)?.version;
+    if (typeof version !== "string") throw new Error(`${PSTACK}/plugin.json has no version`);
+    // cursor/plugins gets commits that do not touch pstack. Keep the locked commit for those, so that a sync changes nothing.
+    const commit = previous?.tree === fetched.tree ? previous.commit : fetched.commit;
+    const lock: Lock = { commit, tree: fetched.tree, version };
 
-    if (values.check && previous) {
-      if (upstream.tree !== previous.tree) {
-        throw new Error(`pstack.lock.json names tree ${previous.tree}, but pstack/ at ${previous.commit} is ${upstream.tree}`);
+    const rendered = render({ files, commit }, readFileSync(ADAPTER_PATH, "utf8"));
+    const count = (file: RegExp) => [...rendered.keys()].filter((path) => file.test(path)).length;
+    const summary = `pstack ${version} at ${commit.slice(0, 12)}: ${count(/^extension\/skills\/[^/]+\/SKILL\.md$/)} skills, ${count(/^extension\/subagents\/[^/]+\/agent\.ts$/)} subagents`;
+
+    if (locked) {
+      if (lock.tree !== locked.tree || lock.version !== locked.version) {
+        throw new Error(`pstack.lock.json does not match pstack/ at ${locked.commit}, which has tree ${lock.tree} and version ${lock.version}`);
       }
       const drifted = drift(rendered, readGenerated());
       for (const path of drifted.slice(0, 20)) console.log(path);
       if (drifted.length > 0) {
-        console.log(`${drifted.length} generated files are out of date. Run \`npm run sync -- --ref ${previous.commit}\` and commit the result.`);
+        console.log(`${drifted.length} generated files are out of date. Run \`npm run sync -- --ref ${locked.commit}\` and commit the result.`);
         process.exitCode = 1;
         return;
       }
-      console.log(`Up to date with pstack ${previous.version} at ${previous.commit.slice(0, 12)}: ${skills} skills, ${subagents} subagents.`);
+      console.log(`Up to date with ${summary}.`);
       return;
     }
 
-    const plugin: unknown = JSON.parse(source.get("plugin.json")?.bytes.toString("utf8") ?? "null");
-    const version = (plugin as { version?: unknown } | null)?.version;
-    if (typeof version !== "string") throw new Error(`${PSTACK}/plugin.json has no version`);
-    // cursor/plugins gets commits that do not touch pstack. Keep the old lock for those, so that a sync changes nothing.
-    const lock: Lock = previous?.tree === upstream.tree ? previous : { commit: upstream.commit, tree: upstream.tree, version };
     writeGenerated(rendered);
     writeFileSync(LOCK_PATH, `${JSON.stringify(lock, null, 2)}\n`);
-    console.log(`Synced pstack ${lock.version} at ${lock.commit.slice(0, 12)}: ${skills} skills, ${subagents} subagents.`);
+    console.log(`Synced ${summary}.`);
   } finally {
-    rmSync(upstream.dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 

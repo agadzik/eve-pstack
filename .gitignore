@@ -1,9 +1,10 @@
-node_modules
-.env*
-.eve
-.vercel
-.output
-.nitro
-dist
+# Anchored to the root, so that no pattern hides a file of a pstack skill under extension/skills/.
+/node_modules
+/.env*
+/.eve
+/.vercel
+/.output
+/.nitro
+/dist
+/*.tsbuildinfo
 .DS_Store
-*.tsbuildinfo
